@@ -39,7 +39,9 @@ export const images = {
 
 export const hero = {
   eyebrow: "Presentasi Prospek",
-  intro:
+  // Versi ringkas untuk tampilan; versi panjang disimpan untuk dokumen/ekspansi.
+  intro: "Kenali kami, pahami risikonya, lalu putuskan dengan tenang.",
+  introLong:
     "Perkenalan singkat dari tim BPF Equity Tower: siapa kami, produk berjangka yang kami perkenalkan, cara kerjanya, risikonya, dan bagaimana memulai percakapan yang terinformasi.",
 };
 
@@ -59,19 +61,19 @@ export const products = {
   intro:
     "Perdagangan berjangka mencakup beberapa kategori instrumen. Kategori di bawah ini adalah contoh edukatif umum untuk membantu Anda memahami istilahnya — bukan daftar produk resmi kami. Daftar produk, spesifikasi, biaya, dan ketentuan akan ditampilkan setelah dikonfirmasi.",
   categories: [
-    { name: "Komoditas", d: "Kontrak yang nilainya mengacu pada harga barang, misalnya logam atau energi. Harga dipengaruhi pasokan, permintaan, dan kondisi global." },
-    { name: "Indeks", d: "Kontrak yang mengacu pada pergerakan sekelompok saham dalam satu indeks. Mencerminkan sentimen pasar secara luas." },
-    { name: "Mata uang", d: "Kontrak yang mengacu pada nilai tukar antarmata uang. Peka terhadap kebijakan suku bunga dan data ekonomi." },
+    { name: "Komoditas", s: "Logam, energi, dan lainnya.", d: "Kontrak yang nilainya mengacu pada harga barang, misalnya logam atau energi. Harga dipengaruhi pasokan, permintaan, dan kondisi global." },
+    { name: "Indeks", s: "Sekelompok saham sekaligus.", d: "Kontrak yang mengacu pada pergerakan sekelompok saham dalam satu indeks. Mencerminkan sentimen pasar secara luas." },
+    { name: "Mata uang", s: "Nilai tukar antarnegara.", d: "Kontrak yang mengacu pada nilai tukar antarmata uang. Peka terhadap kebijakan suku bunga dan data ekonomi." },
   ],
 };
 
 export const howItWorks = {
   intro: "Gambaran umum alur dari perkenalan hingga transaksi. Ketentuan resmi yang berlaku akan dijelaskan oleh perwakilan beserta dokumennya.",
   steps: [
-    { t: "Konsultasi awal", d: "Berbicara dengan perwakilan untuk memahami produk, risiko, dan kesesuaian dengan kondisi Anda." },
-    { t: "Pemahaman dokumen", d: "Membaca dokumen pemberitahuan risiko dan perjanjian sebelum memutuskan apa pun." },
-    { t: "Pembukaan akun", d: "Proses administrasi sesuai ketentuan resmi yang berlaku." },
-    { t: "Transaksi & pemantauan", d: "Setiap posisi dapat menghasilkan untung maupun rugi. Pemantauan risiko berlangsung terus-menerus." },
+    { t: "Konsultasi awal", s: "Bicara dengan perwakilan.", d: "Berbicara dengan perwakilan untuk memahami produk, risiko, dan kesesuaian dengan kondisi Anda." },
+    { t: "Pahami dokumen", s: "Baca risiko sebelum memutuskan.", d: "Membaca dokumen pemberitahuan risiko dan perjanjian sebelum memutuskan apa pun." },
+    { t: "Buka akun", s: "Administrasi sesuai ketentuan.", d: "Proses administrasi sesuai ketentuan resmi yang berlaku." },
+    { t: "Transaksi & pantau", s: "Untung dan rugi bisa terjadi.", d: "Setiap posisi dapat menghasilkan untung maupun rugi. Pemantauan risiko berlangsung terus-menerus." },
   ],
   mechanics: [
     { k: "Membuka posisi", d: "Anda memilih arah: beli bila memperkirakan harga naik, jual bila memperkirakan harga turun." },

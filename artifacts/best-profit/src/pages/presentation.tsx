@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Menu, X, MessageCircle, Share2, Plus, Minus, ImageIcon, ShieldCheck } from "lucide-react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { motion, useReducedMotion, useScroll, useTransform, type MotionValue } from "framer-motion";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   brand, chapters, images, hero, about, products, howItWorks, trust, people, lessons, riskNote, shareMessage, consultMessage,
@@ -40,12 +41,224 @@ function ChapterHead({ no, title, kicker, dark = false }: { no: string; title: R
 }
 
 function Photo({ src, alt, className = "", label = "Foto ilustrasi — ganti dengan foto resmi" }: { src: string; alt: string; className?: string; label?: string }) {
+  const ref = useRef<HTMLElement>(null);
+  const reduce = useReducedMotion();
+  // Parallax halus: foto bergeser lebih lambat dari halaman saat digulir.
+  const { scrollYProgress } = useScroll({ target: ref, offset: ["start end", "end start"] });
+  const y = useTransform(scrollYProgress, [0, 1], ["-7%", "7%"]);
   return (
-    <figure className={`relative overflow-hidden bg-[#13203d] ${className}`}>
-      <img src={src} alt={alt} loading="lazy" className="h-full w-full object-cover" />
+    <figure ref={ref} className={`${className.includes("absolute") ? "" : "relative"} overflow-hidden bg-[#13203d] ${className}`}>
+      <motion.img src={src} alt={alt} loading="lazy" className="h-full w-full object-cover" style={reduce ? undefined : { y, scale: 1.16 }} />
       <figcaption className="absolute left-3 top-3"><Tag dark>{label}</Tag></figcaption>
     </figure>
   );
+}
+
+/** Langkah berurutan; di HP garis emas di sisi kiri "tergambar" mengikuti scroll. */
+function StepsTimeline({ steps }: { steps: readonly { t: string; s: string }[] }) {
+  const ref = useRef<HTMLOListElement>(null);
+  const reduce = useReducedMotion();
+  const { scrollYProgress } = useScroll({ target: ref, offset: ["start 75%", "end 55%"] });
+  return (
+    <ol ref={ref} className="relative mt-16 grid gap-0 pl-7 sm:grid-cols-2 sm:pl-0 lg:grid-cols-4">
+      <span aria-hidden className="absolute bottom-0 left-0 top-0 w-px bg-[#9a7633]/20 sm:hidden" />
+      <motion.span aria-hidden className="absolute bottom-0 left-0 top-0 w-px origin-top bg-[#9a7633] sm:hidden" style={{ scaleY: reduce ? 1 : scrollYProgress }} />
+      {steps.map((s, i) => (
+        <Reveal key={s.t} delay={i * 90}>
+          <li className="list-none border-t border-[#9a7633]/50 py-7 sm:pr-8">
+            <span className="font-display text-5xl font-light text-[#9a7633]">{String(i + 1).padStart(2, "0")}</span>
+            <h3 className="mt-4 text-lg font-semibold">{s.t}</h3>
+            <p className="mt-2 text-base text-[#4a5368]">{s.s}</p>
+          </li>
+        </Reveal>
+      ))}
+    </ol>
+  );
+}
+
+/** Bagian "terkunci": scroll vertikal menggeser kartu ke samping (seperti presentasi di video). */
+function PinnedCards({ head, items }: { head: ReactNode; items: readonly { name: string; s: string }[] }) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const [dist, setDist] = useState(0);
+  const reduce = useReducedMotion();
+  useEffect(() => {
+    const measure = () => { const t = track.current; if (t) setDist(Math.max(0, t.scrollWidth - window.innerWidth)); };
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (track.current) ro.observe(track.current);
+    window.addEventListener("resize", measure);
+    return () => { ro.disconnect(); window.removeEventListener("resize", measure); };
+  }, []);
+  const { scrollYProgress } = useScroll({ target: wrap, offset: ["start start", "end end"] });
+  const x = useTransform(scrollYProgress, [0, 1], [0, -dist]);
+  return (
+    <div ref={wrap} style={reduce ? undefined : { height: `calc(100dvh + ${dist}px)` }}>
+      <div className={reduce ? "py-24" : "sticky top-0 flex h-[100dvh] flex-col justify-center overflow-hidden pt-16"}>
+        <div className="mx-auto w-full max-w-7xl px-5 sm:px-8">{head}</div>
+        <div className={reduce ? "no-scrollbar mt-10 overflow-x-auto" : "mt-10"}>
+          <motion.div ref={track} style={reduce ? undefined : { x }} className="flex w-max gap-4 px-5 sm:px-8">
+            {items.map((p, i) => (
+              <div key={p.name} className="flex min-h-[15rem] w-[78vw] shrink-0 flex-col justify-between border border-white/15 bg-white/[0.03] p-7 sm:min-h-[20rem] sm:w-[28rem]" data-testid={`text-category-${i}`}>
+                <span className="font-display text-sm text-[#c9a45c]">{String(i + 1).padStart(2, "0")} / {String(items.length).padStart(2, "0")}</span>
+                <div>
+                  <span className="font-display block text-4xl font-light sm:text-5xl">{p.name}</span>
+                  <p className="mt-4 text-base text-white/70">{p.s}</p>
+                </div>
+              </div>
+            ))}
+          </motion.div>
+        </div>
+        {!reduce && (
+          <div className="mx-5 mt-8 h-px bg-white/15 sm:mx-8" aria-hidden>
+            <motion.div className="h-full origin-left bg-[#c9a45c]" style={{ scaleX: scrollYProgress }} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Kartu tim muncul satu per satu (naik + membesar) mengikuti scroll, dengan layar terkunci. */
+function PopCard({ role, i, n, progress, reduce }: { role: string; i: number; n: number; progress: MotionValue<number>; reduce: boolean }) {
+  const start = 0.05 + (i * 0.7) / n;
+  const end = start + 0.7 / n;
+  const y = useTransform(progress, [start, end], [70, 0]);
+  const opacity = useTransform(progress, [start, end], [0, 1]);
+  const scale = useTransform(progress, [start, end], [0.85, 1]);
+  return (
+    <motion.div style={reduce ? undefined : { y, opacity, scale }} data-testid={`placeholder-person-${i + 1}`}>
+      <div className="relative flex aspect-[4/5] items-center justify-center overflow-hidden bg-[#13203d]">
+        <ImageIcon className="h-8 w-8 text-[#c9a45c]/50" aria-hidden />
+        <span className="absolute bottom-3 left-3 text-[10px] uppercase tracking-[0.18em] text-white/50">Foto menyusul</span>
+      </div>
+      <p className="mt-3 text-[10px] uppercase tracking-[0.16em] text-[#9a7633] sm:text-[11px]">{role}</p>
+      <p className="font-display mt-0.5 text-lg sm:text-xl">Nama menyusul</p>
+    </motion.div>
+  );
+}
+
+function TeamReveal({ head, roles }: { head: ReactNode; roles: readonly { id: number; role: string }[] }) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const reduce = !!useReducedMotion();
+  const { scrollYProgress } = useScroll({ target: wrap, offset: ["start start", "end end"] });
+  return (
+    <div ref={wrap} style={reduce ? undefined : { height: "260dvh" }}>
+      <div className={reduce ? "mx-auto max-w-7xl px-5 py-24 sm:px-8" : "sticky top-0 mx-auto flex h-[100dvh] max-w-7xl flex-col justify-center overflow-hidden px-5 pt-16 sm:px-8"}>
+        {head}
+        <div className="mt-8 grid grid-cols-2 gap-x-4 gap-y-5 sm:mt-12 sm:gap-x-5 lg:grid-cols-4">
+          {roles.map((r, i) => <PopCard key={r.id} role={r.role} i={i} n={roles.length} progress={scrollYProgress} reduce={reduce} />)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Langkah muncul satu per satu mengikuti scroll, layar terkunci; kalimat penutup muncul terakhir. */
+function StepPop({ step, i, n, progress, reduce }: { step: { t: string; s: string }; i: number; n: number; progress: MotionValue<number>; reduce: boolean }) {
+  const start = 0.05 + (i * 0.65) / n;
+  const end = start + 0.65 / n;
+  const y = useTransform(progress, [start, end], [60, 0]);
+  const opacity = useTransform(progress, [start, end], [0, 1]);
+  return (
+    <motion.li style={reduce ? undefined : { y, opacity }} className="list-none border-t border-[#9a7633]/50 py-4 sm:py-7 sm:pr-8">
+      <span className="font-display text-4xl font-light text-[#9a7633] sm:text-5xl">{String(i + 1).padStart(2, "0")}</span>
+      <h3 className="mt-2 text-lg font-semibold sm:mt-4">{step.t}</h3>
+      <p className="mt-1 text-base text-[#4a5368]">{step.s}</p>
+    </motion.li>
+  );
+}
+
+function StepsReveal({ head, steps, closing }: { head: ReactNode; steps: readonly { t: string; s: string }[]; closing: ReactNode }) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const reduce = !!useReducedMotion();
+  const { scrollYProgress } = useScroll({ target: wrap, offset: ["start start", "end end"] });
+  const cOpacity = useTransform(scrollYProgress, [0.75, 0.92], [0, 1]);
+  const cY = useTransform(scrollYProgress, [0.75, 0.92], [40, 0]);
+  return (
+    <div ref={wrap} style={reduce ? undefined : { height: "300dvh" }}>
+      <div className={reduce ? "mx-auto max-w-7xl px-5 py-24 sm:px-8" : "sticky top-0 mx-auto flex h-[100dvh] max-w-7xl flex-col justify-center overflow-hidden px-5 pt-16 sm:px-8"}>
+        {head}
+        <ol className="mt-6 grid gap-0 sm:mt-12 sm:grid-cols-2 lg:grid-cols-4">
+          {steps.map((st, i) => <StepPop key={st.t} step={st} i={i} n={steps.length} progress={scrollYProgress} reduce={reduce} />)}
+        </ol>
+        <motion.div style={reduce ? undefined : { opacity: cOpacity, y: cY }} className="mt-6 sm:mt-10">{closing}</motion.div>
+      </div>
+    </div>
+  );
+}
+
+/** Poin kepercayaan muncul satu per satu mengikuti scroll, layar terkunci. */
+function TrustPop({ title, i, n, progress, reduce }: { title: string; i: number; n: number; progress: MotionValue<number>; reduce: boolean }) {
+  const start = 0.05 + (i * 0.7) / n;
+  const end = start + 0.7 / n;
+  const y = useTransform(progress, [start, end], [60, 0]);
+  const opacity = useTransform(progress, [start, end], [0, 1]);
+  const scale = useTransform(progress, [start, end], [0.9, 1]);
+  return (
+    <motion.li style={reduce ? undefined : { y, opacity, scale }} className="list-none border-t-2 border-[#c9a45c] pt-5">
+      <ShieldCheck className="h-7 w-7 text-[#9a7633]" aria-hidden />
+      <h3 className="font-display mt-4 text-xl font-light leading-tight sm:text-2xl">{title}</h3>
+    </motion.li>
+  );
+}
+
+function TrustReveal({ head, items, foot }: { head: ReactNode; items: readonly { t: string }[]; foot: ReactNode }) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const reduce = !!useReducedMotion();
+  const { scrollYProgress } = useScroll({ target: wrap, offset: ["start start", "end end"] });
+  const fOpacity = useTransform(scrollYProgress, [0.78, 0.95], [0, 1]);
+  return (
+    <div ref={wrap} style={reduce ? undefined : { height: "280dvh" }}>
+      <div className={reduce ? "mx-auto max-w-7xl px-5 pt-24 sm:px-8" : "sticky top-0 mx-auto flex h-[100dvh] max-w-7xl flex-col justify-center overflow-hidden px-5 pt-16 sm:px-8"}>
+        {head}
+        <ul className="mt-8 grid grid-cols-2 gap-x-5 gap-y-8 sm:mt-12 lg:grid-cols-4">
+          {items.map((c, i) => <TrustPop key={c.t} title={c.t} i={i} n={items.length} progress={scrollYProgress} reduce={reduce} />)}
+        </ul>
+        <motion.div style={reduce ? undefined : { opacity: fOpacity }} className="mt-8 sm:mt-12">{foot}</motion.div>
+      </div>
+    </div>
+  );
+}
+
+/** Penutup: kalimat, tiga langkah, lalu tombol muncul berurutan mengikuti scroll, layar terkunci. */
+function ClosingReveal({ head, lead, steps, actions, note }: { head: ReactNode; lead: ReactNode; steps: readonly string[]; actions: ReactNode; note?: ReactNode }) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const reduce = !!useReducedMotion();
+  const { scrollYProgress } = useScroll({ target: wrap, offset: ["start start", "end end"] });
+  const leadO = useTransform(scrollYProgress, [0.05, 0.2], [0, 1]);
+  const leadY = useTransform(scrollYProgress, [0.05, 0.2], [30, 0]);
+  const actO = useTransform(scrollYProgress, [0.7, 0.9], [0, 1]);
+  const actY = useTransform(scrollYProgress, [0.7, 0.9], [40, 0]);
+  return (
+    <div ref={wrap} style={reduce ? undefined : { height: "260dvh" }}>
+      <div className={reduce ? "mx-auto max-w-7xl px-5 py-24 sm:px-8" : "sticky top-0 mx-auto flex h-[100dvh] max-w-7xl flex-col justify-center overflow-hidden px-5 pt-16 sm:px-8"}>
+        {head}
+        <motion.div style={reduce ? undefined : { opacity: leadO, y: leadY }}>{lead}</motion.div>
+        <ol className="mt-6 grid gap-5 sm:mt-10 sm:grid-cols-3 sm:gap-6">
+          {steps.map((st, i) => <ClosingStep key={st} text={st} i={i} n={steps.length} progress={scrollYProgress} reduce={reduce} />)}
+        </ol>
+        <motion.div style={reduce ? undefined : { opacity: actO, y: actY }} className="mt-8 sm:mt-12">{actions}{note}</motion.div>
+      </div>
+    </div>
+  );
+}
+
+function ClosingStep({ text, i, n, progress, reduce }: { text: string; i: number; n: number; progress: MotionValue<number>; reduce: boolean }) {
+  const start = 0.22 + (i * 0.45) / n;
+  const end = start + 0.45 / n;
+  const y = useTransform(progress, [start, end], [50, 0]);
+  const opacity = useTransform(progress, [start, end], [0, 1]);
+  return (
+    <motion.li style={reduce ? undefined : { y, opacity }} className="list-none border-t-2 border-[#c9a45c] pt-3">
+      <span className="font-display text-3xl text-[#9a7633]">{i + 1}</span><p className="mt-1 text-lg">{text}</p>
+    </motion.li>
+  );
+}
+
+/** Transisi warna lembut di tepi atas bab: memudar dari warna bab sebelumnya. */
+function Fade({ from }: { from: string }) {
+  return <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-24" style={{ background: `linear-gradient(to bottom, ${from}, transparent)` }} />;
 }
 
 function NextChapter({ id, label, onGo, dark = false }: { id: string; label: string; onGo: (id: string) => void; dark?: boolean }) {
@@ -70,6 +283,7 @@ export default function Presentation() {
   const [menu, setMenu] = useState(false);
   const [contact, setContact] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [openLesson, setOpenLesson] = useState<number | null>(null);
   const pendingScroll = useRef<string | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
 
@@ -108,6 +322,9 @@ export default function Presentation() {
     setContact(true);
   };
   const ctaLabel = "Jadwalkan konsultasi";
+  const reduceMotion = useReducedMotion();
+  const { scrollY } = useScroll();
+  const heroY = useTransform(scrollY, [0, 900], [0, 140]);
   const scrolled = progress > 0.02;
   const cur = chapters[active];
   const next = (i: number) => chapters[i + 1];
@@ -126,6 +343,7 @@ export default function Presentation() {
             <span className="mr-3 hidden md:flex items-baseline gap-2 text-xs tracking-wide" aria-live="polite">
               <span className="font-display text-[#c9a45c]">{cur.no}</span><span className="text-[#f6f1e7]/80">{cur.title}</span>
             </span>
+            <button onClick={consult} className="mr-1 flex h-9 items-center gap-1.5 rounded-full bg-[#c9a45c] px-3.5 text-xs font-semibold text-[#0f1a33]" data-testid="button-header-whatsapp"><MessageCircle className="h-4 w-4" />Konsultasi</button>
             <button onClick={share} className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-white/10" aria-label="Bagikan presentasi via WhatsApp" data-testid="button-share-header"><Share2 className="h-5 w-5" /></button>
             <button ref={menuButton} onClick={() => setMenu(true)} className="flex h-11 items-center gap-2 rounded-full px-3 hover:bg-white/10" aria-label="Buka daftar bab" aria-expanded={menu} aria-haspopup="dialog" data-testid="button-menu">
               <span className="hidden sm:inline text-xs uppercase tracking-[0.2em]">Bab</span><Menu className="h-5 w-5" />
@@ -187,135 +405,70 @@ export default function Presentation() {
 
       <main>
         {/* 01 Selamat Datang */}
-        <section id="selamat-datang" className="relative flex min-h-[100dvh] items-end overflow-hidden bg-[#0f1a33] text-[#f6f1e7]">
-          <img src={images.hero.src} alt={images.hero.alt} className="kenburns absolute inset-0 h-full w-full object-cover" />
+        <section id="selamat-datang" className="snap relative flex min-h-[100dvh] items-end overflow-hidden bg-[#0f1a33] text-[#f6f1e7]">
+          <motion.div className="absolute inset-x-0 -top-[8%] bottom-0" style={reduceMotion ? undefined : { y: heroY }}>
+            <img src={images.hero.src} alt={images.hero.alt} className="kenburns h-full w-full object-cover" />
+          </motion.div>
           <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(15,26,51,.55)_0%,rgba(15,26,51,.2)_35%,rgba(15,26,51,.92)_85%)]" />
           <div className="absolute right-5 top-24 sm:right-8"><Tag dark>Foto ilustrasi</Tag></div>
           <div className="relative mx-auto w-full max-w-7xl px-5 pb-14 pt-32 sm:px-8 sm:pb-20">
             <Reveal><p className="text-[11px] font-semibold uppercase tracking-[0.3em] text-[#c9a45c]">Bab 01 · {hero.eyebrow}</p></Reveal>
             <Reveal delay={120}><h1 className="font-display mt-5 text-[3.2rem] leading-[0.95] sm:text-8xl lg:text-[8.5rem] font-light tracking-tight">Kenali BPF<br /><em className="text-[#e4c98f]">Equity Tower</em></h1></Reveal>
             <Reveal delay={240}><p className="mt-7 max-w-xl text-base sm:text-lg leading-relaxed text-[#f6f1e7]/85">{hero.intro}</p></Reveal>
-            <Reveal delay={360}>
-              <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-                <button onClick={() => go("tentang-equity-tower")} className="flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#f6f1e7] px-7 font-semibold text-[#0f1a33] transition-transform hover:-translate-y-0.5" data-testid="button-explore">Mulai presentasi<ArrowDown className="h-4 w-4" /></button>
-                <button onClick={consult} className="flex min-h-12 items-center justify-center gap-2 rounded-full border border-[#c9a45c]/70 px-7 text-[#f6f1e7] hover:bg-white/5" data-testid="button-hero-whatsapp"><MessageCircle className="h-4 w-4" />{ctaLabel}</button>
+            <div className="mt-14 flex items-center gap-4 text-[11px] uppercase tracking-[0.2em] text-white/55"><span>8 bab</span><span className="h-px w-10 bg-white/30" /><span>± 2 menit</span></div>
+          </div>
+          <div className="scroll-hint pointer-events-none absolute inset-x-0 bottom-4 flex flex-col items-center gap-1 text-[10px] uppercase tracking-[0.25em] text-white/70" aria-hidden>
+            <span>Scroll untuk menjelajah</span><ArrowDown className="h-4 w-4" />
+          </div>
+        </section>
+
+        {/* 02 Tentang Equity Tower — foto penuh layar, teks minimal */}
+        <section id="tentang-equity-tower" className="snap relative flex min-h-[100dvh] items-end overflow-hidden bg-[#0f1a33] text-[#f6f1e7]">
+          <Photo src={images.lounge.src} alt={images.lounge.alt} className="absolute inset-0" label="Foto ilustrasi — ganti dengan foto kantor resmi" />
+          <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(15,26,51,.35)_0%,rgba(15,26,51,.25)_40%,rgba(15,26,51,.94)_88%)]" />
+          <div className="relative mx-auto w-full max-w-7xl px-5 pb-16 pt-32 sm:px-8 sm:pb-24">
+            <ChapterHead dark no="02" kicker="Kantor pusat" title={<>Tentang<br /><em className="text-[#e4c98f]">Equity Tower.</em></>} />
+            <Reveal delay={150}><p className="font-display mt-7 max-w-xl text-2xl font-light leading-snug sm:text-3xl">{about.lead}</p></Reveal>
+            <Reveal delay={250}>
+              <div className="mt-8 flex flex-wrap gap-2">
+                <Tag dark>{about.facts[0].value}</Tag><Tag dark>Kantor pusat: {about.facts[1].value}</Tag>
               </div>
             </Reveal>
-            <div className="mt-14 flex items-center gap-4 text-[11px] uppercase tracking-[0.2em] text-white/55"><span>8 bab</span><span className="h-px w-10 bg-white/30" /><span>± 7 menit membaca</span></div>
+            <NextChapter dark id={next(1).id} label={next(1).title} onGo={go} />
           </div>
         </section>
 
-        {/* 02 Tentang Equity Tower */}
-        <section id="tentang-equity-tower" className="mx-auto max-w-7xl px-5 py-24 sm:px-8 sm:py-36">
-          <ChapterHead no="02" kicker="Kantor pusat" title={<>Tentang<br /><em className="text-[#9a7633]">Equity Tower.</em></>} />
-          <div className="mt-14 grid gap-12 lg:grid-cols-12">
-            <Reveal className="lg:col-span-7"><Photo src={images.lounge.src} alt={images.lounge.alt} className="aspect-[4/5] sm:aspect-[16/11]" /></Reveal>
-            <div className="lg:col-span-5 lg:pt-10">
-              <Reveal><p className="font-display text-2xl sm:text-3xl leading-snug">{about.lead}</p></Reveal>
-              <Reveal delay={100}><p className="mt-5 leading-relaxed text-[#4a5368]">{about.body}</p></Reveal>
-              <Reveal delay={200}>
-                <dl className="mt-10 border-t border-[#13203d]/15">
-                  {about.facts.map((f) => (
-                    <div key={f.label} className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 border-b border-[#13203d]/15 py-4">
-                      <dt className="text-[11px] uppercase tracking-[0.18em] text-[#6b7285]">{f.label}</dt>
-                      <dd className="row-start-2 font-medium">{f.value}</dd>
-                      <span className="row-span-2 self-center"><Tag>Perlu verifikasi</Tag></span>
-                    </div>
-                  ))}
-                </dl>
-              </Reveal>
-            </div>
-          </div>
-          <Reveal className="mt-20"><Photo src={images.corridor.src} alt={images.corridor.alt} className="aspect-[16/10] sm:aspect-[21/8]" label="Foto ilustrasi — ganti dengan foto kantor resmi" /></Reveal>
-          <NextChapter id={next(1).id} label={next(1).title} onGo={go} />
+        {/* 03 Produk Kami — terkunci; scroll menggeser kartu ke samping */}
+        <section id="produk" className="snap relative bg-[#0f1a33] text-[#f6f1e7]"><Fade from="#0f1a33" />
+          <PinnedCards
+            items={products.categories}
+            head={<>
+              <ChapterHead dark no="03" kicker="Perdagangan berjangka" title={<>Kenali kategorinya,<br /><em className="text-[#e4c98f]">sebelum produknya.</em></>} />
+              <div className="mt-5"><Tag dark>Contoh edukatif — bukan daftar produk resmi</Tag></div>
+            </>}
+          />
         </section>
 
-        {/* 03 Produk Kami */}
-        <section id="produk" className="bg-[#0f1a33] text-[#f6f1e7]">
-          <div className="mx-auto max-w-7xl px-5 py-24 sm:px-8 sm:py-36">
-            <ChapterHead dark no="03" kicker="Perdagangan berjangka" title={<>Kenali kategorinya,<br /><em className="text-[#e4c98f]">sebelum produknya.</em></>} />
-            <Reveal><p className="mt-8 max-w-2xl leading-relaxed text-white/75">{products.intro}</p></Reveal>
-            <Reveal className="mt-6"><Tag dark>Contoh edukatif — menunggu konfirmasi produk resmi</Tag></Reveal>
-            <div className="mt-16 divide-y divide-white/10 border-y border-white/10">
-              {products.categories.map((p, i) => (
-                <Reveal key={p.name} delay={i * 80}>
-                  <div className="grid gap-3 py-8 md:grid-cols-12 md:items-baseline" data-testid={`text-category-${i}`}>
-                    <span className="font-display text-sm text-[#c9a45c] md:col-span-1">{String(i + 1).padStart(2, "0")}</span>
-                    <span className="font-display text-3xl sm:text-4xl font-light md:col-span-4">{p.name}</span>
-                    <p className="text-sm leading-relaxed text-white/65 md:col-span-7">{p.d}</p>
-                  </div>
-                </Reveal>
-              ))}
-            </div>
-            <NextChapter dark id={next(2).id} label={next(2).title} onGo={go} />
-          </div>
+        {/* 04 Cara Kerja — layar terkunci; langkah muncul satu per satu saat di-scroll */}
+        <section id="cara-kerja" className="snap relative"><Fade from="#0f1a33" />
+          <StepsReveal
+            steps={howItWorks.steps}
+            head={<ChapterHead no="04" kicker="Mekanisme" title={<>Empat langkah,<br /><em className="text-[#9a7633]">tanpa terburu-buru.</em></>} />}
+            closing={<p className="font-display max-w-2xl text-2xl font-light leading-snug sm:text-4xl">Untung dan rugi bisa terjadi <em className="text-[#9a7633]">ke dua arah.</em></p>}
+          />
         </section>
 
-        {/* 04 Cara Kerja */}
-        <section id="cara-kerja" className="mx-auto max-w-7xl px-5 py-24 sm:px-8 sm:py-36">
-          <ChapterHead no="04" kicker="Mekanisme" title={<>Bagaimana<br /><em className="text-[#9a7633]">transaksi bekerja.</em></>} />
-          <Reveal><p className="mt-8 max-w-2xl leading-relaxed text-[#4a5368]">{howItWorks.intro}</p></Reveal>
-          <ol className="mt-16 grid gap-0 sm:grid-cols-2 lg:grid-cols-4">
-            {howItWorks.steps.map((s, i) => (
-              <Reveal key={s.t} delay={i * 90}>
-                <li className="list-none border-t border-[#9a7633]/50 py-7 sm:pr-8">
-                  <span className="font-display text-5xl font-light text-[#9a7633]">{String(i + 1).padStart(2, "0")}</span>
-                  <h3 className="mt-4 text-lg font-semibold">{s.t}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-[#4a5368]">{s.d}</p>
-                </li>
-              </Reveal>
-            ))}
-          </ol>
-          <div className="mt-16 grid gap-10 lg:grid-cols-12">
-            <Reveal className="lg:col-span-5"><Photo src={images.consultation.src} alt={images.consultation.alt} className="aspect-[4/5]" /></Reveal>
-            <div className="lg:col-span-7 lg:pt-8">
-              <Reveal><p className="font-display text-2xl sm:text-3xl leading-snug">Tiga hal yang perlu dipahami dari setiap transaksi.</p></Reveal>
-              <dl className="mt-8 border-t border-[#13203d]/15">
-                {howItWorks.mechanics.map((m, i) => (
-                  <Reveal key={m.k} delay={i * 80}>
-                    <div className="border-b border-[#13203d]/15 py-5"><dt className="font-semibold">{m.k}</dt><dd className="mt-1 text-sm leading-relaxed text-[#4a5368]">{m.d}</dd></div>
-                  </Reveal>
-                ))}
-              </dl>
-              <Reveal><p className="mt-6 text-sm text-[#6b7285]">Ilustrasi umum, bukan ketentuan resmi. Nilai margin, ukuran kontrak, dan biaya mengikuti dokumen resmi.</p></Reveal>
-            </div>
-          </div>
-          <NextChapter id={next(3).id} label={next(3).title} onGo={go} />
-        </section>
-
-        {/* 05 Kepercayaan */}
-        <section id="kepercayaan" className="bg-[#ebe2cf]">
-          <div className="mx-auto max-w-7xl px-5 py-24 sm:px-8 sm:py-36">
-            <ChapterHead no="05" kicker="Transparansi" title={<>Percaya setelah<br /><em className="text-[#9a7633]">memverifikasi.</em></>} />
-            <Reveal><p className="mt-8 max-w-2xl leading-relaxed text-[#4a5368]">{trust.intro}</p></Reveal>
-            <div className="mt-14 grid gap-12 lg:grid-cols-12">
-              <Reveal className="lg:col-span-5">
-                <dl className="border-t-2 border-[#c9a45c] bg-[#f6f1e7] p-6 sm:p-7">
-                  <p className="font-display text-xl">Legalitas perusahaan</p>
-                  {trust.credentials.map((c) => (
-                    <div key={c.label} className="border-b border-[#13203d]/10 py-4 last:border-0">
-                      <dt className="text-[11px] uppercase tracking-[0.18em] text-[#6b7285]">{c.label}</dt>
-                      <dd className="mt-1 font-medium">{c.value}</dd>
-                    </div>
-                  ))}
-                  <p className="mt-3"><Tag>Placeholder — dokumen resmi diperlukan</Tag></p>
-                </dl>
-              </Reveal>
-              <ul className="lg:col-span-7 grid gap-x-8 sm:grid-cols-2">
-                {trust.checklist.map((c, i) => (
-                  <Reveal key={c.t} delay={i * 80}>
-                    <li className="list-none border-t border-[#13203d]/20 py-6">
-                      <ShieldCheck className="h-5 w-5 text-[#9a7633]" aria-hidden />
-                      <h3 className="mt-3 text-lg font-semibold">{c.t}</h3>
-                      <p className="mt-2 text-sm leading-relaxed text-[#4a5368]">{c.d}</p>
-                    </li>
-                  </Reveal>
-                ))}
-              </ul>
-            </div>
-            <div className="mt-24 grid gap-10 lg:grid-cols-12">
-              <Reveal className="lg:col-span-4"><h3 className="font-display text-3xl font-light">Pertanyaan yang sering diajukan</h3></Reveal>
-              <div className="lg:col-span-8">
+        {/* 05 Kepercayaan — ikon + judul, detail di FAQ */}
+        <section id="kepercayaan" className="snap relative bg-[#ebe2cf]"><Fade from="#f6f1e7" />
+          <div className="pb-24 sm:pb-36">
+            <TrustReveal
+              items={trust.checklist}
+              head={<ChapterHead no="05" kicker="Transparansi" title={<>Percaya setelah<br /><em className="text-[#9a7633]">memverifikasi.</em></>} />}
+              foot={<div className="flex flex-wrap items-center gap-2">{trust.credentials.map((c) => <Tag key={c.label}>{c.label}: menunggu dokumen</Tag>)}</div>}
+            />
+            <div className="mx-auto mt-16 max-w-7xl px-5 sm:px-8">
+              <Reveal><h3 className="font-display text-3xl font-light">Ada pertanyaan?</h3></Reveal>
+              <div className="mt-4">
                 {trust.faq.map((f, i) => {
                   const open = openFaq === i;
                   return (
@@ -329,82 +482,62 @@ export default function Presentation() {
                 })}
               </div>
             </div>
-            <NextChapter id={next(4).id} label={next(4).title} onGo={go} />
+            <div className="mx-auto max-w-7xl px-5 sm:px-8"><NextChapter id={next(4).id} label={next(4).title} onGo={go} /></div>
           </div>
         </section>
 
-        {/* 06 Tim Kami */}
-        <section id="tim-kami" className="mx-auto max-w-7xl px-5 py-24 sm:px-8 sm:py-36">
-          <ChapterHead no="06" kicker="Tim Equity Tower" title={<>Orang-orang di balik<br /><em className="text-[#9a7633]">setiap percakapan.</em></>} />
-          <Reveal><p className="mt-8 max-w-2xl leading-relaxed text-[#4a5368]">{people.intro}</p></Reveal>
-          <div className="mt-16 grid grid-cols-2 gap-x-5 gap-y-12 lg:grid-cols-4">
-            {people.roles.map((p, i) => (
-              <Reveal key={p.id} delay={i * 90}>
-                <div data-testid={`placeholder-person-${p.id}`}>
-                  <div className="relative flex aspect-[3/4] items-center justify-center overflow-hidden bg-[#13203d]">
-                    <ImageIcon className="h-8 w-8 text-[#c9a45c]/50" aria-hidden />
-                    <span className="absolute bottom-3 left-3 text-[10px] uppercase tracking-[0.18em] text-white/50">Foto resmi menyusul</span>
-                  </div>
-                  <p className="mt-4 text-[11px] uppercase tracking-[0.18em] text-[#9a7633]">{p.role}</p>
-                  <p className="mt-1 font-display text-xl">Nama menyusul</p>
-                  <p className="mt-1 text-sm text-[#6b7285]">Profil ditampilkan setelah dikonfirmasi.</p>
-                </div>
-              </Reveal>
-            ))}
-          </div>
-          <Reveal><p className="mt-10 text-sm text-[#6b7285]"><Tag>Placeholder</Tag> <span className="ml-2">Peran di atas adalah kerangka tampilan, bukan susunan tim resmi.</span></p></Reveal>
-          <NextChapter id={next(5).id} label={next(5).title} onGo={go} />
+        {/* 06 Tim Kami — layar terkunci; kartu muncul satu per satu saat di-scroll */}
+        <section id="tim-kami" className="snap relative"><Fade from="#ebe2cf" />
+          <TeamReveal
+            roles={people.roles}
+            head={<>
+              <ChapterHead no="06" kicker="Tim Equity Tower" title={<>Orang di balik<br /><em className="text-[#9a7633]">setiap percakapan.</em></>} />
+              <div className="mt-4"><Tag>Placeholder — bukan susunan tim resmi</Tag></div>
+            </>}
+          />
         </section>
 
-        {/* 07 Edukasi & Risiko */}
-        <section id="edukasi-risiko" className="bg-[#0f1a33] text-[#f6f1e7]">
+        {/* 07 Edukasi & Risiko — judul saja, ketuk untuk membuka */}
+        <section id="edukasi-risiko" className="snap bg-[#0f1a33] text-[#f6f1e7]">
           <div className="grid lg:grid-cols-2">
-            <div className="relative min-h-[45vh] lg:min-h-full"><Photo src={images.learn.src} alt={images.learn.alt} className="absolute inset-0" /></div>
-            <div className="px-5 py-24 sm:px-12 sm:py-32">
+            <div className="relative min-h-[40vh] lg:min-h-full"><Photo src={images.learn.src} alt={images.learn.alt} className="absolute inset-0" /></div>
+            <div className="px-5 py-20 sm:px-12 sm:py-32">
               <ChapterHead dark no="07" kicker="Edukasi" title={<>Pahami risikonya<br /><em className="text-[#e4c98f]">lebih dulu.</em></>} />
-              <ol className="mt-12">
-                {lessons.map((l, i) => (
-                  <Reveal key={l.t} delay={i * 60}>
-                    <li className="grid grid-cols-[2.5rem_1fr] gap-3 border-t border-white/10 py-6">
-                      <span className="font-display text-[#c9a45c]">{String(i + 1).padStart(2, "0")}</span>
-                      <div><h3 className="text-lg font-semibold">{l.t}</h3><p className="mt-2 text-sm leading-relaxed text-white/70">{l.d}</p></div>
+              <ol className="mt-10">
+                {lessons.map((l, i) => {
+                  const open = openLesson === i;
+                  return (
+                    <li key={l.t} className="border-t border-white/10 last:border-b">
+                      <button onClick={() => setOpenLesson(open ? null : i)} aria-expanded={open} aria-controls={`lesson-${i}`} className="flex min-h-14 w-full items-center gap-4 py-4 text-left" data-testid={`button-lesson-${i}`}>
+                        <span className="font-display text-sm text-[#c9a45c]">{String(i + 1).padStart(2, "0")}</span>
+                        <span className="font-display flex-1 text-2xl font-light">{l.t}</span>
+                        {open ? <Minus className="h-5 w-5 shrink-0 text-[#c9a45c]" /> : <Plus className="h-5 w-5 shrink-0 text-[#c9a45c]" />}
+                      </button>
+                      <div id={`lesson-${i}`} hidden={!open} className="pb-5 pl-9 pr-8 text-sm leading-relaxed text-white/70">{l.d}</div>
                     </li>
-                  </Reveal>
-                ))}
+                  );
+                })}
               </ol>
-              <Reveal><p className="mt-6 border border-[#c9a45c]/40 p-5 text-sm leading-relaxed text-[#e4c98f]" role="note"><strong>Peringatan risiko. </strong>{riskNote}</p></Reveal>
+              <Reveal><p className="mt-8 border border-[#c9a45c]/40 p-5 text-sm leading-relaxed text-[#e4c98f]" role="note"><strong>Peringatan risiko. </strong>{riskNote}</p></Reveal>
               <NextChapter dark id={next(6).id} label={next(6).title} onGo={go} />
             </div>
           </div>
         </section>
 
-        {/* 08 Mari Bicara */}
-        <section id="mari-bicara" className="mx-auto max-w-7xl px-5 py-24 sm:px-8 sm:py-40">
-          <ChapterHead no="08" kicker="Konsultasi" title={<>Mari bicara,<br /><em className="text-[#9a7633]">tanpa terburu-buru.</em></>} />
-          <div className="mt-16 grid gap-14 lg:grid-cols-12">
-            <div className="lg:col-span-7">
-              <Reveal><p className="text-lg leading-relaxed text-[#4a5368]">Tidak ada keputusan yang perlu diambil hari ini. Ajukan pertanyaan, minta dokumen resmi, dan pahami risikonya bersama tim BPF Equity Tower.</p></Reveal>
-              <ol className="mt-10 space-y-5">
-                {["Hubungi perwakilan yang membagikan presentasi ini.", "Jadwalkan sesi konsultasi dan edukasi.", "Pelajari dokumen resmi sebelum memutuskan."].map((s, i) => (
-                  <Reveal key={s} delay={i * 90}><li className="flex gap-5"><span className="font-display text-2xl text-[#9a7633]">{i + 1}.</span><span className="pt-1 text-lg">{s}</span></li></Reveal>
-                ))}
-              </ol>
-              <Reveal>
-                <div className="mt-12 flex flex-col gap-3 sm:flex-row">
-                  <button onClick={consult} className="flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#13203d] px-7 font-semibold text-[#f6f1e7] hover:bg-[#1c2c52]" data-testid="button-connect-whatsapp"><MessageCircle className="h-5 w-5" />{ctaLabel}</button>
-                  <button onClick={share} className="flex min-h-12 items-center justify-center gap-2 rounded-full border border-[#13203d]/30 px-7 hover:bg-[#13203d]/5" data-testid="button-connect-share"><Share2 className="h-5 w-5" />Bagikan presentasi ini</button>
-                </div>
-              </Reveal>
-            </div>
-            <Reveal className="lg:col-span-5">
-              <dl className="border-t-2 border-[#c9a45c] bg-[#ebe2cf] p-7 text-sm">
-                {[["Perusahaan", brand.legalName], ["Kantor pusat", brand.headquarters], ["Perwakilan Anda", "Menunggu data resmi"], ["WhatsApp resmi", brand.whatsappNumber ? "Tersedia" : "Menunggu konfirmasi"], ["Email & telepon", "Menunggu konfirmasi"]].map(([k, v]) => (
-                  <div key={k} className="border-b border-[#13203d]/10 py-3 last:border-0"><dt className="text-[11px] uppercase tracking-[0.18em] text-[#6b7285]">{k}</dt><dd className="mt-1 font-medium">{v}</dd></div>
-                ))}
-                <p className="mt-4"><Tag>Data kontak perlu verifikasi</Tag></p>
-              </dl>
-            </Reveal>
-          </div>
+        {/* 08 Mari Bicara — layar terkunci; elemen muncul berurutan saat di-scroll */}
+        <section id="mari-bicara" className="snap relative"><Fade from="#0f1a33" />
+          <ClosingReveal
+            head={<ChapterHead no="08" kicker="Konsultasi" title={<>Mari bicara,<br /><em className="text-[#9a7633]">tanpa terburu-buru.</em></>} />}
+            lead={<p className="mt-6 text-lg text-[#4a5368]">Tidak ada keputusan yang perlu diambil hari ini.</p>}
+            steps={["Hubungi perwakilan Anda", "Jadwalkan konsultasi", "Pelajari dokumen resmi"]}
+            actions={
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <button onClick={consult} className="flex min-h-14 items-center justify-center gap-2 rounded-full bg-[#13203d] px-8 text-lg font-semibold text-[#f6f1e7] hover:bg-[#1c2c52]" data-testid="button-connect-whatsapp"><MessageCircle className="h-5 w-5" />{ctaLabel}</button>
+                <button onClick={share} className="flex min-h-14 items-center justify-center gap-2 rounded-full border border-[#13203d]/30 px-8 hover:bg-[#13203d]/5" data-testid="button-connect-share"><Share2 className="h-5 w-5" />Bagikan presentasi ini</button>
+              </div>
+            }
+            note={!formatWa(brand.whatsappNumber) ? <div className="mt-6"><Tag>Kontak resmi menunggu verifikasi</Tag></div> : undefined}
+          />
         </section>
       </main>
 
@@ -418,7 +551,6 @@ export default function Presentation() {
 
       <div className="fixed bottom-5 right-5 z-40 flex flex-col items-end gap-3 pb-[env(safe-area-inset-bottom)]">
         <button onClick={() => go("selamat-datang")} aria-label="Kembali ke atas" className={`flex h-11 w-11 items-center justify-center rounded-full border border-[#13203d]/15 bg-[#f6f1e7] text-[#13203d] shadow-md transition-opacity duration-300 ${progress > 0.08 ? "opacity-100" : "pointer-events-none opacity-0"}`} tabIndex={progress > 0.08 ? 0 : -1} aria-hidden={progress > 0.08 ? undefined : true} data-testid="button-back-to-top"><ArrowUp className="h-5 w-5" /></button>
-        <button onClick={consult} aria-label={ctaLabel} className="flex h-14 items-center gap-2 rounded-full bg-[#c9a45c] px-5 font-semibold text-[#0f1a33] shadow-[0_10px_30px_-10px_rgba(15,26,51,.6)]" data-testid="button-floating-whatsapp"><MessageCircle className="h-5 w-5" /><span className="hidden sm:inline">Konsultasi</span></button>
       </div>
 
       <Dialog open={contact} onOpenChange={setContact}>

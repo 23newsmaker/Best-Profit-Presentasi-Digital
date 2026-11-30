@@ -1,10 +1,12 @@
-import { type ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
 import Home from '@/pages/presentation';
+
+const Admin = lazy(() => import('@/pages/admin'));
 import {
   Route,
   Switch,
@@ -21,6 +23,9 @@ function Router() {
     <RoutedErrorBoundary>
       <Switch>
         <Route path="/" component={Home} />
+        <Route path="/admin">
+          <Suspense fallback={null}><Admin /></Suspense>
+        </Route>
         <Route component={NotFound} />
       </Switch>
     </RoutedErrorBoundary>
